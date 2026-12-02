@@ -1,4 +1,12 @@
 import { writeFileSync, mkdirSync } from 'node:fs';
+import {
+  buildGraph,
+  countryName,
+  dailyIndex,
+  doublyLandlocked,
+  shortestPath,
+  withinCrossings,
+} from '../src/lib/borders.js';
 
 const COUNTRIES_URL = 'https://cdn.jsdelivr.net/npm/world-countries@5.1.0/countries.json';
 
@@ -45,3 +53,33 @@ const mini = countries.filter((c) => fixtureCodes.has(c.cca3));
 mkdirSync('src/lib/fixtures', { recursive: true });
 writeFileSync('src/lib/fixtures/mini.json', JSON.stringify(mini, null, 2));
 console.log(`\nSaved ${mini.length} countries to src/lib/fixtures/mini.json`);
+
+// Verify real-data contract examples
+const graph = buildGraph(countries);
+console.log('\n--- Real data contract checks ---');
+console.log('KAZ -> FRA:', shortestPath(graph, 'KAZ', 'FRA'));
+console.log('doublyLandlocked:', doublyLandlocked(countries));
+
+// (c) Daily challenge route & Wikipedia summary check
+const todayISO = new Date().toISOString().slice(0, 10);
+const reachable = withinCrossings(graph, 'KAZ', countries.length);
+const dailyTarget = reachable[dailyIndex(todayISO, reachable.length)];
+const dailyRoute = shortestPath(graph, 'KAZ', dailyTarget);
+
+console.log(`\n--- (c) Daily challenge (${todayISO}): KAZ -> ${dailyTarget} ---`);
+console.log('Route:', dailyRoute.join(' -> '));
+
+for (const code of dailyRoute) {
+  const name = countryName(byCode.get(code));
+  const wikiUrl = `https://ru.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(name)}`;
+  const wikiRes = await fetch(wikiUrl);
+  if (!wikiRes.ok) {
+    console.log(`${code} (${name}): HTTP ${wikiRes.status}`);
+    continue;
+  }
+  const wiki = await wikiRes.json();
+  const changed = wiki.title !== name || wiki.type !== 'standard';
+  console.log(
+    `${code} (${name}) -> title: "${wiki.title}", type: "${wiki.type}"${changed ? ' [ОТЛИЧАЕТСЯ/НЕОДНОЗНАЧНОСТЬ]' : ''}`
+  );
+}
